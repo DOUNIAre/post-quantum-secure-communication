@@ -1,0 +1,26 @@
+# docker compose up -d --build     (first build compiles liboqs: ~5-10 min)
+services:
+  server:
+    build: .
+    command: uvicorn communication.server:app --host 0.0.0.0 --port 8000
+    environment:
+      PQHS_POLICY_API: "1"            # experiments only (unauthenticated policy endpoint)
+    volumes: [".:/app"]
+    cap_add: ["NET_ADMIN"]            # tc/netem
+    ports: ["8000:8000"]
+  attacker:
+    build: .
+    command: uvicorn security.mitm_proxy:app --host 0.0.0.0 --port 8001
+    environment:
+      UPSTREAM: "http://server:8000"
+    volumes: [".:/app"]
+    depends_on: [server]
+    ports: ["8001:8001"]
+  client:
+    build: .
+    command: sleep infinity
+    environment:
+      PQHS_URL: "http://server:8000"
+    volumes: [".:/app"]
+    cap_add: ["NET_ADMIN"]
+    depends_on: [server, attacker]

@@ -1,0 +1,4 @@
+mode,n,total_ms,total_std_ms,client_ms,server_ms,cpu_ms_per_handshake,rss_delta_mb,payload_bytes_out,payload_bytes_in,payload_bytes_total
+classical,20,0.587,0.023,0.36,0.227,0.585,0.01,197,331,528
+pqc,20,0.768,0.209,0.353,0.415,0.767,0.0,1723,6059,7782
+hybrid,20,1.267,0.163,0.691,0.575,1.255,0.0,1787,6223,8010

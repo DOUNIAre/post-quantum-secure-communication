@@ -1,0 +1,11 @@
+attack,client_policy,expected,observed,result,proxy_log
+passthrough,strict,OK:hybrid,OK:hybrid,PASS,[]
+strip_supported,strict,AuthenticationError,AuthenticationError,PASS,[]
+downgrade_offer,strict,DowngradeError,DowngradeError,PASS,[]
+tamper_selected,strict,DowngradeError,DowngradeError,PASS,[]
+flip_kem_ct,strict,AuthenticationError,AuthenticationError,PASS,[]
+inject_error,strict,ServerRefused,ServerRefused,PASS,[]
+inject_error,permissive,OK:classical,OK:classical,PASS,[]
+flip_app_ct,strict,ServerRefused,ServerRefused,PASS,[]
+replay_message,strict,ServerRefused,ServerRefused,PASS,"[[""replayed_message_server_answer"", ""replay""]]"
+replay_client_hello,strict,OK:hybrid,OK:hybrid,PASS,"[[""replayed_hello_server_answer"", ""replay""]]"
