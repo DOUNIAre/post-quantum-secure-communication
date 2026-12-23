@@ -165,10 +165,26 @@ field, but the `unsupported_mode` error arrives before any key is established an
 A client that permits fallback therefore lets an attacker pick the weakest mode it accepts. Migration
 policies should disable fallbacks once the server is known to support the stronger mode.
 
-### 6.6 Live attacks through the attacker container **[PENDING]**
-To be filled from `experiments/live_attacks.csv` (10 cases: pass-through, stripped `supported`, downgraded `offered`,
-tampered `selected`, flipped KEM ciphertext, injected error ×2 policies, flipped application ciphertext,
-replayed message, replayed ClientHello).
+### 6.6 Live attacks through the attacker container
+Ten cases were run over real HTTP through an active man-in-the-middle proxy in a separate container
+(`security/mitm_proxy.py`, `security/live_attacks.py`, `experiments/live_attacks.csv`). All 10 behaved as expected.
+
+| Attack | What the attacker does | Client policy | Observed outcome |
+|---|---|---|---|
+| pass-through | nothing | strict | connected in hybrid; message echoed |
+| strip `supported` | rewrites the capability list in the ClientHello | strict | AuthenticationError (transcript signature fails) |
+| downgrade `offered` | rewrites the offered mode to classical | strict | DowngradeError |
+| tamper `selected` | rewrites the selected mode in the ServerHello | strict | DowngradeError |
+| flip KEM ciphertext | flips one bit of the ML-KEM ciphertext | strict | AuthenticationError |
+| inject error | injects an unauthenticated `unsupported_mode` | strict | ServerRefused: no connection |
+| inject error | same | permissive (minimum classical, fallbacks pqc, classical) | **connected in classical: downgrade succeeded** |
+| flip application ciphertext | flips one bit of an encrypted message | strict | server answered `auth_failed` |
+| replay message | sends a captured message twice | strict | server answered `replay` |
+| replay ClientHello | resends the ClientHello | strict | original session worked; replayed hello answered `replay` |
+
+These results confirm the in-process tests over a real network path. The single successful attack is the
+documented policy weakness (section 6.5): an attacker can inject the unauthenticated error and force a client
+that permits fallback to downgrade, while a strict client is immune.
 
 ## 7. Discussion
 1. **Post-quantum cost is mostly bandwidth.** CPU time rose 17 % (pqc) while payload rose almost 15×.
