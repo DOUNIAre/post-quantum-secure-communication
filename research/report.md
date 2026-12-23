@@ -1,7 +1,7 @@
 # Design and Experimental Evaluation of a Hybrid Post-Quantum Secure Communication Framework
 
 **Author:** Rehab Dounia-Fatma Zohra · **Date:** December 2026 · **Code:** `post-quantum-secure-communication`
-**Status:** independent research prototype. Sections marked **[PENDING]** need the Docker experiments.
+**Status:** independent research prototype. All experiments reported here were run on the author's machine; see the limitations section.
 
 ## Abstract
 Organisations migrating from RSA/ECC to post-quantum cryptography must weigh performance, message size,
@@ -14,7 +14,7 @@ handshake payload grows from 528 bytes to 7,782 (post-quantum) and 8,010 bytes (
 post-quantum cost is mainly a bandwidth problem. Hybrid mode adds only 228 bytes over post-quantum-only.
 The tests show that tampering, replay, reflection, impersonation and negotiation manipulation are
 rejected, and expose a policy-level weakness: unauthenticated error messages let an active attacker force a
-fallback on clients that allow it. **[PENDING: one sentence on latency and loss from the netem experiments.]**
+fallback on clients that allow it. On emulated networks (round-trip times of 1 to 100 ms, up to about 2 % round-trip loss) every handshake completed and latency was dominated by two round trips; the post-quantum penalty ranged from about -1 ms to +8 ms, and bytes on the wire grew about 4x rather than 15x because transport overhead dominates small classical handshakes.
 The protocol is a prototype and is not production-ready.
 
 ## 1. Introduction and research questions
@@ -25,7 +25,7 @@ alongside the new one, so the session stays secure if either holds. We ask:
 
 - **RQ1** What overhead does ML-KEM introduce compared with classical key establishment?
 - **RQ2** Can hybrid classical/PQC key establishment provide a practical migration path?
-- **RQ3** How do latency, bandwidth and packet loss affect PQC communication? **[PENDING]**
+- **RQ3** How do latency, bandwidth and packet loss affect PQC communication?
 - **RQ4** How do the sizes of post-quantum keys, ciphertexts and signatures affect communication overhead?
 - **RQ5** What vulnerabilities can arise from incorrect hybrid negotiation or downgrade handling?
 - **RQ6** Can cryptographic agility be implemented without weakening the protocol?
@@ -72,7 +72,7 @@ authentication, traffic analysis. Server public keys are pinned out of band.
 - **Handshakes:** 200 in-process handshakes per mode after 10 warm-ups; client and server time, CPU time
   per handshake, memory growth and payload bytes (`experiments/handshake_inprocess.csv`).
 - **Network:** Docker containers (server, client, attacker); `tc netem` on both egress interfaces;
-  30 handshakes per mode per scenario; wire bytes and packets from the client NIC. **[PENDING]**
+  30 handshakes per mode per scenario; wire bytes and packets from the client NIC. Each handshake opens a new TCP connection (so it includes connection setup), and modes were run in a fixed order (classical, pqc, hybrid) rather than interleaved.
 - **Security:** 23 pytest tests with an in-process man-in-the-middle, plus 10 live attacks through the attacker container.
 - **Environment:** Intel(R) Core(TM) i5-4300U CPU @ 1.90GHz, 3.7Gi RAM; Linux; Python 3.12.16. Frequency scaling and background load were not
   controlled, so absolute timings are indicative.
@@ -96,7 +96,7 @@ Mean time per operation in microseconds (median in brackets where it differs not
 
 ML-KEM-768 key generation was 2.3× faster than X25519's, and ML-DSA-65 verification 2.0× faster than
 Ed25519's; ML-DSA-65 signing was 3.9× slower than Ed25519 signing, with a median well below the mean
-(signing uses rejection sampling, so its time varies). The comparison is **not like-for-like**: X25519/Ed25519
+(signing uses rejection sampling, so its time varies: ML-DSA-65 sign mean 205.0 us, standard deviation 125.4 us, median 164.8 us). The comparison is **not like-for-like**: X25519/Ed25519
 run through OpenSSL via the `cryptography` package, ML-KEM/ML-DSA through liboqs via a Python wrapper, and
 each call includes interpreter overhead. The composite costs are close to the sum of their parts
 (X25519 keygen + exchange + ML-KEM encaps = 139 µs versus 146 µs measured).
@@ -110,6 +110,8 @@ Sizes (bytes), from FIPS 203/204 and `experiments/crypto_sizes.csv`:
 | public / encapsulation key | 32 | 800 / 1,184 / 1,568 | 1,312 / 1,952 / 2,592 |
 | ciphertext | 32 (X25519 share) | 768 / 1,088 / 1,568 | — |
 | signature | 64 | — | 2,420 / 3,309 / 4,627 |
+
+The hybrid composite key share is 1,216 bytes (32 + 1,184) and its ciphertext share 1,120 bytes (32 + 1,088).
 
 ![Sizes](../analysis/figures/crypto_sizes.png)
 
@@ -130,15 +132,56 @@ change the ratios by much. The variance of the pqc and hybrid rows is about ten 
 consistent with ML-DSA's variable-time signing. Memory growth per handshake was negligible (≤ 0.07 MB).
 ![In-process handshakes](../analysis/figures/handshake_inprocess.png)
 
-### 6.4 Network conditions (RQ3) **[PENDING]**
-To be filled from `experiments/summary.md` after `benchmarks/run_netem_scenarios.sh`:
+### 6.4 Network conditions (RQ3)
+Four scenarios were emulated with `tc netem` on both containers' egress (delay split evenly, so the quoted value
+is the round-trip time). The "unstable" scenario drops 1 % of packets per direction (about 2 % per round trip).
+Each cell is 30 handshakes (after 3 warm-ups). `handshake` includes TCP connection setup plus one request/response;
+wire bytes and packets are the client NIC's sent + received counters per handshake plus one application message.
 
-| Scenario | RTT / loss | mode | handshake mean ± std (ms) | p95 (ms) | success % | wire bytes | packets |
+| Scenario | Mode | handshake mean ± std (ms) | median | p95 | success | wire bytes | packets |
 |---|---|---|---|---|---|---|---|
-| local | ≈1 ms / 0 % | classical / pqc / hybrid | [PENDING] | [PENDING] | [PENDING] | [PENDING] | [PENDING] |
-| normal | 30 ms / 0 % | | [PENDING] | | | | |
-| high latency | 100 ms / 0 % | | [PENDING] | | | | |
-| unstable | 100 ms / ≈2 % round-trip | | [PENDING] | | | | |
+| local (RTT ≈ 1 ms) | classical | 7.53 ± 3.95 | 6.33 | 11.74 | 100 % | 2,450 | 16.9 |
+| | pqc | 7.55 ± 2.79 | 6.48 | 14.63 | 100 % | 9,708 | 17.0 |
+| | hybrid | 8.69 ± 3.42 | 7.28 | 16.33 | 100 % | 9,934 | 17.0 |
+| normal (30 ms) | classical | 65.67 ± 2.75 | 64.66 | 70.97 | 100 % | 2,645 | 19.9 |
+| | pqc | 73.79 ± 9.46 | 70.65 | 89.18 | 100 % | 10,053 | 22.2 |
+| | hybrid | 70.98 ± 5.89 | 69.47 | 83.22 | 100 % | 10,353 | 23.1 |
+| high latency (100 ms) | classical | 209.61 ± 6.48 | 207.36 | 219.94 | 100 % | 2,652 | 20.0 |
+| | pqc | 208.78 ± 4.34 | 207.22 | 218.93 | 100 % | 10,163 | 23.9 |
+| | hybrid | 211.44 ± 6.44 | 210.18 | 222.08 | 100 % | 10,383 | 23.8 |
+| unstable (100 ms, ≈2 % loss) | classical | 249.41 ± 123.50 | 207.24 | 612.45 | 100 % | 2,650 | 20.0 |
+| | pqc | 216.10 ± 38.80 | 208.57 | 220.63 | 100 % | 10,147 | 23.6 |
+| | hybrid | 252.57 ± 194.53 | 209.07 | 327.37 | 100 % | 10,388 | 23.9 |
+
+![Network latency](../analysis/figures/network_latency.png)
+![Wire bytes](../analysis/figures/network_wire_bytes.png)
+
+**Latency is dominated by round trips.** Handshake time is close to two round trips plus a fixed overhead of
+roughly 6 to 10 ms (HTTP, Python and the container bridge): 65.7 ms at a 30 ms RTT and 209.6 ms at a 100 ms RTT for
+the classical mode. On the local network the same handshake takes about 7.5 ms, against 0.57 ms in-process (section 6.3):
+the transport and HTTP stack, not the cryptography, set the cost.
+
+**The post-quantum penalty is small and not consistent.** Relative to classical, the mean handshake time differed
+by +0.0 ms (pqc) and +1.2 ms (hybrid) locally, +8.1 ms (+12 %) and +5.3 ms (+8 %) at 30 ms, and -0.8 ms and +1.8 ms
+at 100 ms. The +8 ms at 30 ms was not reproduced at 100 ms, each cell has only 30 samples, and modes were run in a fixed
+order, so we do not attribute it to payload size; a larger interleaved experiment would be needed to tell.
+
+**Wire traffic grows about 4x, not 15x.** Per handshake plus one message the client exchanged 2.5 kB (classical) against
+9.7 kB (pqc) and 9.9 to 10.4 kB (hybrid): a ratio of 3.8 to 4.1 in every scenario. The handshake payloads differ by about
+15x (section 6.3), but TCP, HTTP headers and acknowledgements add a fixed cost that dominates the small classical exchange.
+The post-quantum modes needed about 2 to 4 more packets (22 to 24 versus about 20 in the shaped scenarios); locally the counts
+were equal, probably because of segmentation offload on the virtual interface (not verified).
+
+**Loss affected the tail, not the median or the success rate.** All 360 handshakes succeeded, TCP retransmission hid every loss,
+and the median in the unstable scenario (207 to 209 ms) equals the loss-free 100 ms median. The tails differ: classical
+p95 612 ms, hybrid p95 327 ms with a standard deviation of 195 ms (so a few outliers above the p95), pqc p95 221 ms. With
+30 samples per cell and a loss probability of about one percent per packet, these tail differences are dominated by which
+packets happened to be dropped; they do not show that one mode handles loss better. In expectation the post-quantum modes send
+12 to 20 % more packets and are exposed to slightly more loss events.
+
+**Bandwidth was not emulated.** As a calculation (not a measurement), serialising the handshake payload on a 1 Mbit/s link
+takes about 4 ms for classical (528 B) and 62 to 64 ms for pqc and hybrid (7.8 to 8.0 kB); at 256 kbit/s the hybrid
+handshake would need about 250 ms for serialisation alone. This is where the size overhead should matter most.
 
 ### 6.5 Security tests (RQ5, RQ6)
 All 23 tests pass (real liboqs):
@@ -188,18 +231,20 @@ that permits fallback to downgrade, while a strict client is immune.
 
 ## 7. Discussion
 1. **Post-quantum cost is mostly bandwidth.** CPU time rose 17 % (pqc) while payload rose almost 15×.
-   Where handshakes cross slow or lossy links (RQ3), size, not computation, will matter.
+   On the emulated networks (section 6.4) round trips, not size, dominated latency, and TCP hid packet loss from the application; size should matter on bandwidth-limited links, which we did not emulate.
 2. **Hybrid is cheap in bytes, not in time.** It adds 228 bytes to PQC-only but about 79 % handshake time here,
    because the implementation verifies two signatures and runs two key exchanges.
 3. **Agility is a security surface.** The ability to negotiate modes created the downgrade path in §6.5;
    the defence is policy (minimum mode, no fallbacks), not cryptography.
 4. **Timings are indicative.** Different libraries, Python overhead and a single uncontrolled machine
    limit absolute claims; ratios and byte counts are the robust results.
+5. **Transport overhead hides part of the cost.** In-process, the post-quantum payload is 15x larger; on the wire the difference is about 4x, and in latency it is within noise at 30 to 100 ms RTT. Conclusions about migration cost depend on the link: constrained or lossy links are where it will show.
+6. **Tail behaviour needs larger samples.** 30 handshakes per cell cannot rank modes by tail latency under 2 % loss.
 
 ## 8. Limitations
 Custom protocol (not TLS 1.3 with the `X25519MLKEM768` hybrid group); server authentication only; pinned keys
 without PKI or rotation; no rekeying or resumption (nonce = sequence number); canonical-JSON transcript
-encoding; ML-KEM keys are not modulus-checked; no side-channel analysis; small sample of scenarios;
+encoding; ML-KEM keys are not modulus-checked; no side-channel analysis; small network sample (30 handshakes per mode per scenario, modes run in fixed order, no bandwidth limit emulated);
 `liboqs` is a prototyping library at a development version.
 
 ## 9. Future work
